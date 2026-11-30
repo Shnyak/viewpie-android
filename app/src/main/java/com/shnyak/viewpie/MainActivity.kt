@@ -119,6 +119,10 @@ private fun ViewpieApp() {
         }
     }
 
+    LaunchedEffect(Unit) {
+        if (preferences.contains("host")) connect()
+    }
+
     LaunchedEffect(api, connected) {
         val client = api
         if (connected && client != null) {
@@ -183,21 +187,12 @@ private fun ViewpieApp() {
                             preferences.edit().putString("host", host).putString("port", port)
                                 .putString("profile_name", profileName).apply()
                             securePreferences.edit().putString("api_token", apiToken).apply()
-                            message = "Выбрано устройство ${profile.name}. Нажмите Подключиться."
+                            message = "Подключаюсь к ${profile.name}…"
+                            scope.launch { delay(100); connect() }
                         })
                     }
                 }
             }
-            OutlinedTextField(
-                value = host, onValueChange = { host = it },
-                label = { Text("IP / адрес Raspberry Pi") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = port, onValueChange = { port = it },
-                label = { Text("Порт API") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
             Button(onClick = { connect() }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (connected) "Переподключиться" else "Подключиться")
             }
@@ -491,6 +486,8 @@ private fun ViewpieApp() {
                 }
                 "Настройки" -> {
                     Text("Профиль устройства", style = MaterialTheme.typography.titleLarge)
+                    OutlinedTextField(host, { host = it }, label = { Text("IP / адрес Raspberry Pi") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(port, { port = it.filter(Char::isDigit) }, label = { Text("Порт API") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(profileName, { profileName = it }, label = { Text("Название Raspberry Pi") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(apiToken, { apiToken = it }, label = { Text("API-токен / токен перезагрузки") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Button(onClick = {
