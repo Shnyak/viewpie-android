@@ -26,6 +26,10 @@ import com.shnyak.viewpie.data.PanelSummaryDto
 import com.shnyak.viewpie.data.SettingsDto
 import com.shnyak.viewpie.data.StatusDto
 import com.shnyak.viewpie.data.ViewpieApi
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKeys
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -43,8 +47,25 @@ private fun ViewpieApp() {
     val preferences = remember(context) {
         context.getSharedPreferences("viewpie_connection", Context.MODE_PRIVATE)
     }
+    val securePreferences = remember(context) {
+        val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
+        EncryptedSharedPreferences.create(
+            "viewpie_secure", masterKeyAlias, context,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
     var host by remember { mutableStateOf(preferences.getString("host", "192.168.1.87") ?: "192.168.1.87") }
     var port by remember { mutableStateOf(preferences.getString("port", "8080") ?: "8080") }
+    var profileName by remember { mutableStateOf(preferences.getString("profile_name", "RegMon01") ?: "RegMon01") }
+    var apiToken by remember { mutableStateOf(securePreferences.getString("api_token", "") ?: "") }
+    val profileType = remember { object : TypeToken<List<DeviceProfile>>() {}.type }
+    var profiles by remember {
+        mutableStateOf(runCatching {
+            Gson().fromJson<List<DeviceProfile>>(securePreferences.getString("profiles", "[]"), profileType) ?: emptyList()
+        }.getOrDefault(emptyList()))
+    }
+    var profilesExpanded by remember { mutableStateOf(false) }
     var connected by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Введите адрес Raspberry Pi") }
     var status by remember { mutableStateOf<StatusDto?>(null) }
@@ -69,6 +90,7 @@ private fun ViewpieApp() {
 
     suspend fun refresh(client: ViewpieApi) {
         status = client.status()
+        activePanelId = status?.active_panel
         panels = client.panels().panels
         cameras = client.cameras()
     }
@@ -76,19 +98,29 @@ private fun ViewpieApp() {
     fun connect() {
         scope.launch {
             try {
-                val client = ApiFactory.create(host, port.toInt())
+                val client = ApiFactory.create(host, port.toInt(), apiToken)
                 refresh(client)
                 settings = client.settings()
                 api = client
                 connected = true
-                preferences.edit().putString("host", host).putString("port", port).apply()
-                message = "Подключено к Viewpie"
+                preferences.edit().putString("host", host).putString("port", port)
+                    .putString("profile_name", profileName).apply()
+                securePreferences.edit().putString("api_token", apiToken).apply()
+                val saved = DeviceProfile(profileName.ifBlank { host }, host, port, apiToken)
+                profiles = (profiles.filterNot { it.name == saved.name } + saved)
+                securePreferences.edit().putString("profiles", Gson().toJson(profiles)).apply()
+                restartToken = apiToken
+                message = "Подключено к Viewpie: ${saved.name}"
             } catch (e: Exception) {
                 connected = false
                 api = null
                 message = "Ошибка подключения: ${e.message ?: "проверьте адрес и порт"}"
             }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        if (preferences.contains("host")) connect()
     }
 
     LaunchedEffect(api, connected) {
@@ -127,14 +159,34 @@ private fun ViewpieApp() {
     Scaffold(
         topBar = { TopAppBar(title = { Text("Viewpie") }) },
         bottomBar = {
-            NavigationBar {
-                listOf("Обзор", "Панели", "Камеры", "Монитор", "Настройки").forEach { item ->
-                    NavigationBarItem(
-                        selected = selected == item,
-                        onClick = { selected = item },
-                        icon = {},
-                        label = { Text(item) }
-                    )
+            Surface(tonalElevation = 3.dp) {
+                Column(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 2.dp)
+                ) {
+                    listOf(
+                        listOf("Обзор", "Панели", "Камеры"),
+                        listOf("Монитор", "Управление", "Настройки")
+                    ).forEach { rowItems ->
+                        Row(Modifier.fillMaxWidth()) {
+                            rowItems.forEach { item ->
+                                NavigationBarItem(
+                                    modifier = Modifier.weight(1f).height(52.dp),
+                                    selected = selected == item,
+                                    onClick = { selected = item },
+                                    icon = {},
+                                    alwaysShowLabel = true,
+                                    label = {
+                                        Text(
+                                            item,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -143,16 +195,24 @@ private fun ViewpieApp() {
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            OutlinedTextField(
-                value = host, onValueChange = { host = it },
-                label = { Text("IP / адрес Raspberry Pi") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = port, onValueChange = { port = it },
-                label = { Text("Порт API") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Устройство: $profileName", style = MaterialTheme.typography.titleSmall)
+                TextButton(onClick = { profilesExpanded = true }) { Text("Выбрать") }
+                DropdownMenu(expanded = profilesExpanded, onDismissRequest = { profilesExpanded = false }) {
+                    profiles.forEach { profile ->
+                        DropdownMenuItem(text = { Text(profile.name) }, onClick = {
+                            profileName = profile.name; host = profile.host; port = profile.port; apiToken = profile.token
+                            profilesExpanded = false; connected = false; api = null
+                            status = null; panels = emptyList(); cameras = emptyList(); settings = null
+                            preferences.edit().putString("host", host).putString("port", port)
+                                .putString("profile_name", profileName).apply()
+                            securePreferences.edit().putString("api_token", apiToken).apply()
+                            message = "Подключаюсь к ${profile.name}…"
+                            scope.launch { delay(100); connect() }
+                        })
+                    }
+                }
+            }
             Button(onClick = { connect() }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (connected) "Переподключиться" else "Подключиться")
             }
@@ -205,6 +265,26 @@ private fun ViewpieApp() {
                     InfoLine("Камер в конфигурации", status?.cameras?.size?.toString() ?: "—")
                     InfoLine("Активных потоков", status?.active_streams?.toString() ?: "—")
                     InfoLine("Панелей", status?.panels_count?.toString() ?: "—")
+                    InfoLine("Версия Viewpie", status?.software_version ?: "—")
+                    InfoLine("Дата сборки", status?.software_build_date ?: "—")
+                    val decoderRows = status?.decoder_status.orEmpty()
+                    val hardwareCount = decoderRows.count { it.state == "active" && it.mode == "hardware" }
+                    val softwareCount = decoderRows.count { it.state == "active" && it.mode == "software" }
+                    val unknownCount = decoderRows.count { it.state != "paused" && (it.state != "active" || it.mode !in listOf("hardware", "software")) }
+                    InfoLine("Аппаратные декодеры", hardwareCount.toString())
+                    InfoLine("Программные декодеры", softwareCount.toString())
+                    InfoLine("Неопределённые декодеры", unknownCount.toString())
+                    if (cameras.isNotEmpty()) {
+                        Text("Состояние декодеров по камерам", style = MaterialTheme.typography.titleMedium)
+                        cameras.forEach { camera ->
+                            val decoder = decoderRows.firstOrNull { it.camera == camera.name }
+                            InfoLine(
+                                camera.name,
+                                if (decoder == null) "unknown" else "${decoder.mode ?: "?"} · ${decoder.state ?: "?"}" +
+                                    (decoder.fallback_reason?.let { " · $it" } ?: "")
+                            )
+                        }
+                    }
                     InfoLine("Температура CPU", status?.cpu_temp_c?.let { "${it} °C" } ?: "Нет данных")
                     InfoLine("Загрузка CPU", status?.cpu_load_percent?.let { "%.1f%%".format(it) } ?: "Нет данных")
                     InfoLine("Load Average (1 мин)", status?.load_average_1m?.let { "%.2f".format(it) } ?: "Нет данных")
@@ -252,7 +332,11 @@ private fun ViewpieApp() {
                                         enabled = connected,
                                         onClick = {
                                             scope.launch {
-                                                runCatching { api?.activatePanel(panel.id) }
+                                                runCatching {
+                                                    if (status?.paused == true) api?.resume()
+                                                    api?.grid()
+                                                    api?.activatePanel(panel.id)
+                                                }
                                                     .onSuccess { message = "Команда переключения HDMI отправлена" }
                                                     .onFailure { message = "Ошибка: ${it.message}" }
                                             }
@@ -327,12 +411,15 @@ private fun ViewpieApp() {
                                         onClick = {
                                             scope.launch {
                                                 val seconds = fullscreenDuration.toLongOrNull()
-                                                if (seconds == null || seconds < 0) {
-                                                    message = "Укажите длительность от 0 секунд"
+                                                if (seconds == null || (seconds != 0L && seconds !in 10L..3600L)) {
+                                                    message = "Укажите 0 (таймаут из настроек) или от 10 до 3600 секунд"
                                                 } else {
                                                     val body = if (seconds == 0L) mapOf("camera" to camera.name)
                                                         else mapOf("camera" to camera.name, "duration_seconds" to seconds)
-                                                    runCatching { api?.fullscreen(body) }
+                                                    runCatching {
+                                                        if (status?.paused == true) api?.resume()
+                                                        api?.fullscreen(body)
+                                                    }
                                                         .onSuccess { message = "Камера отправлена на HDMI" }
                                                         .onFailure { message = "Не удалось включить fullscreen: ${it.message}" }
                                                 }
@@ -412,7 +499,35 @@ private fun ViewpieApp() {
                         Text("Сервер не сообщил о доступности защищённого API перезагрузки. Нужна серверная версия с VIEWPIE_RESTART_TOKEN.")
                     }
                 }
+                "Управление" -> {
+                    ManagementScreen(
+                        api = api,
+                        cameras = cameras,
+                        panels = panels,
+                        apiToken = apiToken,
+                        onRefresh = { scope.launch { runCatching { api?.let { refresh(it) } } } },
+                        onMessage = { message = it }
+                    )
+                }
                 "Настройки" -> {
+                    Text("Профиль устройства", style = MaterialTheme.typography.titleLarge)
+                    OutlinedTextField(host, { host = it }, label = { Text("IP / адрес Raspberry Pi") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(port, { port = it.filter(Char::isDigit) }, label = { Text("Порт API") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(profileName, { profileName = it }, label = { Text("Название Raspberry Pi") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(apiToken, { apiToken = it }, label = { Text("API-токен / токен перезагрузки") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    Button(onClick = {
+                        val saved = DeviceProfile(profileName.ifBlank { host }, host, port, apiToken)
+                        profiles = profiles.filterNot { it.name == saved.name } + saved
+                        preferences.edit().putString("host", host).putString("port", port)
+                            .putString("profile_name", profileName).apply()
+                        securePreferences.edit().putString("api_token", apiToken)
+                            .putString("profiles", Gson().toJson(profiles)).apply()
+                        message = "Профиль устройства сохранён"
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Сохранить профиль устройства") }
+                    if (profiles.isNotEmpty()) {
+                        Text("Сохранённые устройства: ${profiles.joinToString { it.name }}")
+                    }
+                    HorizontalDivider()
                     Text("Настройки Viewpie", style = MaterialTheme.typography.titleLarge)
                     val current = settings
                     if (current == null) {
@@ -441,11 +556,28 @@ private fun ViewpieApp() {
                         )
                         var spacing by remember(current.spacing) { mutableFloatStateOf(current.spacing.toFloat()) }
                         Text("Отступ между камерами: ${spacing.toInt()}")
-                        Slider(value = spacing, onValueChange = { spacing = it }, valueRange = 0f..30f, steps = 29)
+                        Slider(value = spacing, onValueChange = { spacing = it }, valueRange = 0f..20f, steps = 19)
                         var pauseOffScreen by remember(current.pause_off_screen) { mutableStateOf(current.pause_off_screen) }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Пауза, когда экран выключен")
                             Switch(checked = pauseOffScreen, onCheckedChange = { pauseOffScreen = it })
+                        }
+                        var debugOverlay by remember(current.debug_overlay) { mutableStateOf(current.debug_overlay) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Диагностическая информация")
+                            Switch(checked = debugOverlay, onCheckedChange = { debugOverlay = it })
+                        }
+                        var decoderLimit by remember(current.hardware_decoder_limit) { mutableFloatStateOf(current.hardware_decoder_limit.toFloat()) }
+                        Text("Лимит аппаратных декодеров: ${decoderLimit.toInt()}")
+                        Slider(value = decoderLimit, onValueChange = { decoderLimit = it }, valueRange = 0f..16f, steps = 15)
+                        var startupPanel by remember(current.startup_panel) { mutableStateOf(current.startup_panel.orEmpty()) }
+                        OutlinedTextField(startupPanel, { startupPanel = it }, label = { Text("Стартовая панель (ID)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        var screenBootMode by remember(current.screen_boot_mode) { mutableStateOf(current.screen_boot_mode) }
+                        Text("Поведение экрана после подачи питания")
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("always_on", "always_off", "restore").forEach { mode ->
+                                FilterChip(selected = screenBootMode == mode, onClick = { screenBootMode = mode }, label = { Text(when(mode) { "always_on" -> "Вкл."; "always_off" -> "Выкл."; else -> "Последнее" }) })
+                            }
                         }
                         var background by remember(current.background) { mutableStateOf(current.background) }
                         OutlinedTextField(
@@ -458,8 +590,10 @@ private fun ViewpieApp() {
                             onClick = {
                                 val rotation = rotationText.toLongOrNull()
                                 val timeout = timeoutText.toLongOrNull()
-                                if (rotation == null || timeout == null || background.isBlank()) {
-                                    message = "Проверьте значения настроек"
+                                if (rotation == null || rotation !in 5L..3600L || rotation % 5L != 0L ||
+                                    timeout == null || timeout !in 10L..3600L || timeout % 10L != 0L ||
+                                    spacing.toInt() !in 0..20 || background.isBlank()) {
+                                    message = "Проверьте настройки: ротация 5–3600 с (шаг 5), fullscreen 10–3600 с (шаг 10), spacing 0–20"
                                 } else {
                                     scope.launch {
                                         savingSettings = true
@@ -468,11 +602,25 @@ private fun ViewpieApp() {
                                             "fullscreen_timeout" to timeout,
                                             "spacing" to spacing.toInt(),
                                             "pause_off_screen" to pauseOffScreen,
+                                            "debug_overlay" to debugOverlay,
+                                            "hardware_decoder_limit" to decoderLimit.toInt(),
+                                            "startup_panel" to startupPanel,
+                                            "screen_boot_mode" to screenBootMode,
                                             "background" to background
                                         )
                                         runCatching { api?.updateSettings(patch) }
                                             .onSuccess {
-                                                settings = SettingsDto(spacing.toInt(), pauseOffScreen, background, rotation, timeout)
+                                                settings = SettingsDto(
+                                                    spacing = spacing.toInt(),
+                                                    pause_off_screen = pauseOffScreen,
+                                                    debug_overlay = debugOverlay,
+                                                    background = background,
+                                                    rotation_interval = rotation,
+                                                    fullscreen_timeout = timeout,
+                                                    hardware_decoder_limit = decoderLimit.toInt(),
+                                                    startup_panel = startupPanel,
+                                                    screen_boot_mode = screenBootMode
+                                                )
                                                 message = "Настройки сохранены"
                                             }
                                             .onFailure { message = "Ошибка сохранения: ${it.message}" }
