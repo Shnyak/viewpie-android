@@ -535,7 +535,7 @@ private fun ViewpieApp() {
                         )
                         var spacing by remember(current.spacing) { mutableFloatStateOf(current.spacing.toFloat()) }
                         Text("Отступ между камерами: ${spacing.toInt()}")
-                        Slider(value = spacing, onValueChange = { spacing = it }, valueRange = 0f..30f, steps = 29)
+                        Slider(value = spacing, onValueChange = { spacing = it }, valueRange = 0f..20f, steps = 19)
                         var pauseOffScreen by remember(current.pause_off_screen) { mutableStateOf(current.pause_off_screen) }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Пауза, когда экран выключен")
@@ -569,8 +569,10 @@ private fun ViewpieApp() {
                             onClick = {
                                 val rotation = rotationText.toLongOrNull()
                                 val timeout = timeoutText.toLongOrNull()
-                                if (rotation == null || timeout == null || background.isBlank()) {
-                                    message = "Проверьте значения настроек"
+                                if (rotation == null || rotation !in 5L..3600L || rotation % 5L != 0L ||
+                                    timeout == null || timeout !in 10L..3600L || timeout % 10L != 0L ||
+                                    spacing.toInt() !in 0..20 || background.isBlank()) {
+                                    message = "Проверьте настройки: ротация 5–3600 с (шаг 5), fullscreen 10–3600 с (шаг 10), spacing 0–20"
                                 } else {
                                     scope.launch {
                                         savingSettings = true
