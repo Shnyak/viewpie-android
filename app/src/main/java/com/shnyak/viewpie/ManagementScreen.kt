@@ -53,7 +53,7 @@ fun ManagementScreen(
         val detail = api?.panel(panel.id)
         if (detail != null) {
             panelLayout = detail.layout.orEmpty()
-            viewportText = detail.viewports.joinToString("\\n") { viewport ->
+            viewportText = detail.viewports.joinToString("\n") { viewport ->
                 "${viewport.slot}:${viewport.feeds.joinToString(",")}"
             }
         }
@@ -176,7 +176,7 @@ fun ManagementScreen(
                                             val affected = original.viewports.filter { cameraName in it.feeds }
                                             if (affected.isNotEmpty()) {
                                                 val removedSlots = affected.map { it.slot }.toSet()
-                                                val cleanedLayout = original.layout.orEmpty().lines().joinToString("\\n") { line ->
+                                                val cleanedLayout = original.layout.orEmpty().lines().joinToString("\n") { line ->
                                                     line.trim().split(Regex("\\s+")).joinToString(" ") { slot ->
                                                         if (slot in removedSlots) "." else slot
                                                     }
