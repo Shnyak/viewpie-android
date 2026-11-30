@@ -2,10 +2,8 @@ package com.shnyak.viewpie.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URI
@@ -35,15 +33,15 @@ object TransactionalConfigBridge {
                 .url("$base/apply")
                 .header("Authorization", "Bearer $secret")
                 .header("Content-Type", "application/yaml")
-                .post(yaml.toRequestBody("application/yaml".toMediaType()))
+                .post(okhttp3.RequestBody.create(okhttp3.MediaType.parse("application/yaml"), yaml))
                 .build()
             client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
+                val body = response.body()?.string().orEmpty()
                 val json = runCatching { JSONObject(body) }.getOrNull()
                 val status = json?.optString("status", "ERROR") ?: "ERROR"
                 val output = json?.optString("output")?.takeIf { it.isNotBlank() }
                     ?: json?.optString("message")?.takeIf { it.isNotBlank() }
-                    ?: body.ifBlank { "HTTP ${response.code}" }
+                    ?: body.ifBlank { "HTTP ${response.code()}" }
                 if (response.isSuccessful && status == "OK") return@withContext output
                 if (status == "ROLLED_BACK") {
                     throw IOException("Viewpie отклонил конфигурацию и восстановил предыдущий YAML. $output")
