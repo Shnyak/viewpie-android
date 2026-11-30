@@ -46,9 +46,16 @@ fun ManagementScreen(
         cameraMainUrl = camera.fullscreen_url.orEmpty()
         decoder = camera.decoder ?: "auto"
     }
-    fun selectPanel(panel: PanelSummaryDto) {
+    suspend fun selectPanel(panel: PanelSummaryDto) {
         panelId = panel.id
         panelName = panel.name ?: panel.id
+        val detail = api?.panel(panel.id)
+        if (detail != null) {
+            panelLayout = detail.layout.orEmpty()
+            viewportText = detail.viewports.joinToString("\\n") { viewport ->
+                "${viewport.slot}:${viewport.feeds.joinToString(",")}"
+            }
+        }
     }
     suspend fun refreshUpdate() { updateStatus = api?.updateStatus() }
     LaunchedEffect(updateStatus?.status) {
@@ -205,7 +212,13 @@ fun ManagementScreen(
                                 Text(panel.name ?: panel.id)
                                 Text("ID: ${panel.id} · камер: ${panel.camera_count ?: "—"}")
                             }
-                            TextButton(onClick = { selectPanel(panel) }) { Text("Выбрать") }
+                            TextButton(onClick = {
+                                scope.launch {
+                                    runCatching { selectPanel(panel) }
+                                        .onSuccess { onMessage("Панель ${panel.id} загружена в редактор") }
+                                        .onFailure { onMessage("Не удалось загрузить панель: ${it.message}") }
+                                }
+                            }) { Text("Выбрать") }
                             Column {
                                 TextButton(enabled = index > 0 && api != null, onClick = {
                                     val reordered = panels.map { it.id }.toMutableList()
