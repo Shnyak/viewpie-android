@@ -12,7 +12,7 @@ interface ViewpieApi {
     @GET("api/status") suspend fun status(): StatusDto
     @GET("api/panels") suspend fun panels(): PanelsResponse
     @GET("api/panels/{id}") suspend fun panel(@Path("id") id: String): PanelDetailDto
-    @POST("api/panels") suspend fun createPanel(@Body panel: PanelMutation)
+    @POST("api/panels") suspend fun createPanel(@Body panel: PanelCreateMutation)
     @PUT("api/panels/{id}") suspend fun updatePanel(@Path("id") id: String, @Body panel: PanelMutation)
     @DELETE("api/panels/{id}") suspend fun deletePanel(@Path("id") id: String)
     @PUT("api/panels/order") suspend fun reorderPanels(@Body order: PanelOrderMutation)
