@@ -355,6 +355,11 @@ fun ManagementScreen(
                 updateStatus?.let {
                     Text("Статус: ${it.status ?: "—"} · этап: ${it.phase ?: "—"}")
                     Text(it.message ?: "")
+                    if (!it.version.isNullOrBlank()) Text("Версия пакета: ${it.version}")
+                    if (!it.architecture.isNullOrBlank()) Text("Архитектура: ${it.architecture}")
+                    if (it.progress_percent != null) {
+                        Text("Прогресс: ${it.progress_percent}% · ${it.downloaded_bytes ?: 0} / ${it.total_bytes ?: 0} байт")
+                    }
                     if (!it.error.isNullOrBlank()) Text("Ошибка: ${it.error}")
                     if (!it.log.isNullOrBlank()) {
                         Text("Журнал", style = MaterialTheme.typography.titleSmall)
