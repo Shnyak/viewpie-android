@@ -34,6 +34,10 @@ fun ManagementScreen(
     val scope = rememberCoroutineScope()
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var confirmInstall by remember { mutableStateOf(false) }
+    var confirmApply by remember { mutableStateOf(false) }
+    var bridgeUrl by remember { mutableStateOf("") }
+    var bridgeToken by remember { mutableStateOf("") }
+    var configYaml by remember { mutableStateOf("") }
     var deletingCamera by remember { mutableStateOf(false) }
 
     fun selectCamera(camera: CameraDto) {
@@ -51,6 +55,20 @@ fun ManagementScreen(
         if (updateStatus?.status == "starting" || updateStatus?.status == "running") {
             while (true) { delay(2000); runCatching { refreshUpdate() } }
         }
+    }
+    if (confirmApply) {
+        AlertDialog(
+            onDismissRequest = { confirmApply = false },
+            title = { Text("Применить YAML-конфигурацию?") },
+            text = { Text("Bridge проверит конфигурацию и применит её транзакционно. При ошибке он должен восстановить предыдущий файл.") },
+            confirmButton = { TextButton(onClick = { confirmApply = false; busy = true; scope.launch {
+                runCatching { TransactionalConfigBridge.apply(bridgeUrl, bridgeToken, configYaml) }
+                    .onSuccess { onMessage("Конфигурация применена: $it"); onRefresh() }
+                    .onFailure { onMessage("Конфигурация не применена: ${it.message}") }
+                busy = false
+            } }) { Text("Применить") } },
+            dismissButton = { TextButton(onClick = { confirmApply = false }) { Text("Отмена") } }
+        )
     }
     if (confirmInstall) {
         AlertDialog(onDismissRequest = { confirmInstall = false }, title = { Text("Установить обновление Viewpie?") },
@@ -71,6 +89,7 @@ fun ManagementScreen(
             FilterChip(selected = mode == "Камеры", onClick = { mode = "Камеры" }, label = { Text("Камеры") })
             FilterChip(selected = mode == "Панели", onClick = { mode = "Панели" }, label = { Text("Панели") })
             FilterChip(selected = mode == "Обновление", onClick = { mode = "Обновление" }, label = { Text("Обновление") })
+            FilterChip(selected = mode == "Конфиг", onClick = { mode = "Конфиг" }, label = { Text("YAML") })
         }
 
         when (mode) {
@@ -260,6 +279,18 @@ fun ManagementScreen(
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Удалить выбранную панель") }
+            }
+            "Конфиг" -> {
+                Text("Транзакционное применение конфигурации", style = MaterialTheme.typography.titleMedium)
+                Text("Этот сервис HA использует отдельный apply bridge. Введите его адрес и токен. Для удалённого адреса требуется HTTPS.")
+                OutlinedTextField(bridgeUrl, { bridgeUrl = it }, label = { Text("URL apply bridge") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(bridgeToken, { bridgeToken = it }, label = { Text("Токен apply bridge") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(configYaml, { configYaml = it }, label = { Text("Полный YAML Viewpie") }, minLines = 12, modifier = Modifier.fillMaxWidth())
+                Text("Размер: ${configYaml.toByteArray(Charsets.UTF_8).size} / 1 048 576 байт")
+                Button(enabled = !busy && bridgeUrl.isNotBlank() && bridgeToken.isNotBlank() && configYaml.isNotBlank()
+                    && configYaml.toByteArray(Charsets.UTF_8).size <= 1024 * 1024,
+                    onClick = { confirmApply = true }, modifier = Modifier.fillMaxWidth()
+                ) { Text("Проверить и применить конфигурацию") }
             }
             "Обновление" -> {
                 Text("Обновление Viewpie", style = MaterialTheme.typography.titleMedium)
