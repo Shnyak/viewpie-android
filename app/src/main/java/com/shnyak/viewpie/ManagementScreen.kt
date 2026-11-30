@@ -1,0 +1,258 @@
+package com.shnyak.viewpie
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import com.shnyak.viewpie.data.*
+
+@Composable
+fun ManagementScreen(
+    api: ViewpieApi?,
+    cameras: List<CameraDto>,
+    panels: List<PanelSummaryDto>,
+    onRefresh: () -> Unit,
+    onMessage: (String) -> Unit
+) {
+    var mode by remember { mutableStateOf("Камеры") }
+    var cameraName by remember { mutableStateOf("") }
+    var cameraUrl by remember { mutableStateOf("") }
+    var cameraMainUrl by remember { mutableStateOf("") }
+    var decoder by remember { mutableStateOf("auto") }
+    var panelId by remember { mutableStateOf("") }
+    var panelName by remember { mutableStateOf("") }
+    var panelLayout by remember { mutableStateOf("s0 s1\ns2 s3") }
+    var viewportText by remember { mutableStateOf("s0:camera1\ns1:camera2\ns2:camera3\ns3:camera4") }
+    var busy by remember { mutableStateOf(false) }
+    var updateInfo by remember { mutableStateOf<UpdateCheckDto?>(null) }
+    var updateStatus by remember { mutableStateOf<UpdateStatusDto?>(null) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var deletingCamera by remember { mutableStateOf(false) }
+
+    fun selectCamera(camera: CameraDto) {
+        cameraName = camera.name
+        cameraUrl = camera.url.orEmpty()
+        cameraMainUrl = camera.fullscreen_url.orEmpty()
+        decoder = camera.decoder ?: "auto"
+    }
+    fun selectPanel(panel: PanelSummaryDto) {
+        panelId = panel.id
+        panelName = panel.name ?: panel.id
+    }
+    suspend fun refreshUpdate() {
+        updateStatus = api?.updateStatus()
+    }
+
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text("Полное управление Viewpie", style = MaterialTheme.typography.titleLarge)
+        Text("Операции выполняются непосредственно на выбранной Raspberry Pi.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = mode == "Камеры", onClick = { mode = "Камеры" }, label = { Text("Камеры") })
+            FilterChip(selected = mode == "Панели", onClick = { mode = "Панели" }, label = { Text("Панели") })
+            FilterChip(selected = mode == "Обновление", onClick = { mode = "Обновление" }, label = { Text("Обновление") })
+        }
+
+        when (mode) {
+            "Камеры" -> {
+                Text("Существующие камеры", style = MaterialTheme.typography.titleMedium)
+                cameras.forEach { camera ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) {
+                                Text(camera.name, style = MaterialTheme.typography.titleSmall)
+                                Text("Декодер: ${camera.decoder ?: "auto"} · ссылок: ${camera.ref_count ?: 0}")
+                            }
+                            TextButton(onClick = { selectCamera(camera) }) { Text("Изменить") }
+                        }
+                    }
+                }
+                HorizontalDivider()
+                Text(if (cameras.any { it.name == cameraName }) "Изменить камеру" else "Добавить камеру", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(cameraName, { cameraName = it }, label = { Text("Имя / ID камеры") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(cameraUrl, { cameraUrl = it }, label = { Text("RTSP URL") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(cameraMainUrl, { cameraMainUrl = it }, label = { Text("Fullscreen URL (необязательно)") }, modifier = Modifier.fillMaxWidth())
+                Text("Режим декодирования")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("auto", "hardware", "software").forEach { value ->
+                        FilterChip(selected = decoder == value, onClick = { decoder = value }, label = { Text(value) })
+                    }
+                }
+                Button(
+                    enabled = api != null && !busy && cameraName.isNotBlank() && cameraUrl.isNotBlank(),
+                    onClick = {
+                        busy = true
+                        val client = api
+                        kotlinx.coroutines.GlobalScope.launch {
+                            runCatching {
+                                val body = CameraMutation(cameraName.trim(), cameraUrl.trim(), cameraMainUrl.trim(), decoder)
+                                if (cameras.any { it.name == cameraName.trim() }) client!!.updateCamera(cameraName.trim(), body)
+                                else client!!.createCamera(body)
+                            }.onSuccess {
+                                onMessage("Камера сохранена")
+                                cameraName = ""; cameraUrl = ""; cameraMainUrl = ""; decoder = "auto"
+                                onRefresh()
+                            }.onFailure { onMessage("Ошибка сохранения камеры: ${it.message}") }
+                            busy = false
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (busy) "Сохранение…" else "Сохранить камеру") }
+                OutlinedButton(
+                    enabled = api != null && !busy && cameras.any { it.name == cameraName },
+                    onClick = { deletingCamera = true; showDeleteConfirm = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Удалить выбранную камеру") }
+                if (showDeleteConfirm && deletingCamera) {
+                    AlertDialog(
+                        onDismissRequest = { showDeleteConfirm = false },
+                        title = { Text("Удалить камеру $cameraName?") },
+                        text = { Text("Перед удалением проверьте, что камера больше не используется в панелях. Home Assistant очищает ссылки автоматически; здесь удаление выполняется напрямую через API Viewpie.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                showDeleteConfirm = false
+                                busy = true
+                                kotlinx.coroutines.GlobalScope.launch {
+                                    runCatching { api?.deleteCamera(cameraName) }
+                                        .onSuccess { onMessage("Камера удалена"); cameraName = ""; cameraUrl = ""; cameraMainUrl = ""; onRefresh() }
+                                        .onFailure { onMessage("Ошибка удаления: ${it.message}") }
+                                    busy = false
+                                }
+                            }) { Text("Удалить") }
+                        },
+                        dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text("Отмена") } }
+                    )
+                }
+            }
+            "Панели" -> {
+                Text("Панели и порядок вывода", style = MaterialTheme.typography.titleMedium)
+                panels.forEachIndexed { index, panel ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) {
+                                Text(panel.name ?: panel.id)
+                                Text("ID: ${panel.id} · камер: ${panel.camera_count ?: "—"}")
+                            }
+                            TextButton(onClick = { selectPanel(panel) }) { Text("Выбрать") }
+                            Column {
+                                TextButton(enabled = index > 0 && api != null, onClick = {
+                                    val reordered = panels.map { it.id }.toMutableList()
+                                    val tmp = reordered[index - 1]; reordered[index - 1] = reordered[index]; reordered[index] = tmp
+                                    kotlinx.coroutines.GlobalScope.launch {
+                                        runCatching { api?.reorderPanels(PanelOrderMutation(reordered)) }
+                                            .onSuccess { onMessage("Порядок панелей сохранён"); onRefresh() }
+                                            .onFailure { onMessage("Ошибка сортировки: ${it.message}") }
+                                    }
+                                }) { Text("↑") }
+                                TextButton(enabled = index < panels.lastIndex && api != null, onClick = {
+                                    val reordered = panels.map { it.id }.toMutableList()
+                                    val tmp = reordered[index + 1]; reordered[index + 1] = reordered[index]; reordered[index] = tmp
+                                    kotlinx.coroutines.GlobalScope.launch {
+                                        runCatching { api?.reorderPanels(PanelOrderMutation(reordered)) }
+                                            .onSuccess { onMessage("Порядок панелей сохранён"); onRefresh() }
+                                            .onFailure { onMessage("Ошибка сортировки: ${it.message}") }
+                                    }
+                                }) { Text("↓") }
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider()
+                Text("Редактор панели", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(panelId, { panelId = it }, label = { Text("ID панели") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(panelName, { panelName = it }, label = { Text("Название панели") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(panelLayout, { panelLayout = it }, label = { Text("Layout — строки и слоты через пробел") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    viewportText, { viewportText = it },
+                    label = { Text("Назначения слотов: slot:camera1,camera2 (по строке)") },
+                    minLines = 4, modifier = Modifier.fillMaxWidth()
+                )
+                Text("Пример: s0 s0 s1 s2 в layout; строка s0:camera1,camera2 назначает камеры слоту s0.")
+                Button(
+                    enabled = api != null && !busy && panelId.isNotBlank() && panelName.isNotBlank() && panelLayout.isNotBlank(),
+                    onClick = {
+                        val viewports = viewportText.lines().mapNotNull { line ->
+                            val parts = line.split(":", limit = 2)
+                            if (parts.size != 2 || parts[0].isBlank()) null
+                            else ViewportDto(parts[0].trim(), parts[1].split(",").map { it.trim() }.filter { it.isNotBlank() })
+                        }
+                        if (viewports.isEmpty()) {
+                            onMessage("Укажите хотя бы один слот и камеру")
+                        } else {
+                            busy = true
+                            kotlinx.coroutines.GlobalScope.launch {
+                                runCatching {
+                                    val body = PanelMutation(panelId.trim(), panelName.trim(), panelLayout.trim(), viewports)
+                                    if (panels.any { it.id == panelId.trim() }) api!!.updatePanel(panelId.trim(), body)
+                                    else api!!.createPanel(body)
+                                    api!!.reload()
+                                }.onSuccess { onMessage("Панель сохранена, конфигурация перечитана"); onRefresh() }
+                                    .onFailure { onMessage("Ошибка сохранения панели: ${it.message}") }
+                                busy = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (busy) "Сохранение…" else "Сохранить / создать панель") }
+                OutlinedButton(
+                    enabled = api != null && panels.any { it.id == panelId },
+                    onClick = {
+                        busy = true
+                        kotlinx.coroutines.GlobalScope.launch {
+                            runCatching { api?.deletePanel(panelId); api?.reload() }
+                                .onSuccess { onMessage("Панель удалена"); onRefresh() }
+                                .onFailure { onMessage("Ошибка удаления панели: ${it.message}") }
+                            busy = false
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Удалить выбранную панель") }
+            }
+            "Обновление" -> {
+                Text("Обновление Viewpie", style = MaterialTheme.typography.titleMedium)
+                Button(enabled = api != null && !busy, onClick = {
+                    busy = true
+                    kotlinx.coroutines.GlobalScope.launch {
+                        runCatching { api?.checkUpdate() }
+                            .onSuccess { updateInfo = it; onMessage("Проверка обновлений завершена") }
+                            .onFailure { onMessage("Ошибка проверки обновлений: ${it.message}") }
+                        runCatching { refreshUpdate() }
+                        busy = false
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Проверить обновления") }
+                updateInfo?.let {
+                    Text("Установлена: ${it.installed_version ?: "—"}")
+                    Text("Последняя: ${it.latest_version ?: "—"}")
+                    Text(if (it.update_available) "Доступно обновление" else "Обновлений нет")
+                    if (it.manual_check_required) Text("Для установки требуется ручная проверка обновлений.")
+                }
+                Button(enabled = api != null && updateInfo?.update_available == true && updateInfo.can_install && !busy,
+                    onClick = {
+                        onMessage("Для установки требуется токен API; настройте его в профиле устройства.")
+                    }, modifier = Modifier.fillMaxWidth()
+                ) { Text("Установить обновление") }
+                OutlinedButton(enabled = api != null, onClick = {
+                    kotlinx.coroutines.GlobalScope.launch {
+                        runCatching { refreshUpdate() }.onFailure { onMessage("Ошибка журнала: ${it.message}") }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Обновить журнал установки") }
+                updateStatus?.let {
+                    Text("Статус: ${it.status ?: "—"} · этап: ${it.phase ?: "—"}")
+                    Text(it.message ?: "")
+                    if (!it.error.isNullOrBlank()) Text("Ошибка: ${it.error}")
+                    if (!it.log.isNullOrBlank()) {
+                        Text("Журнал", style = MaterialTheme.typography.titleSmall)
+                        Text(it.log, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+    }
+}
