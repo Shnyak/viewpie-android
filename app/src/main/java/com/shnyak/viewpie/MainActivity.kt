@@ -168,6 +168,7 @@ private fun ViewpieApp() {
                         DropdownMenuItem(text = { Text(profile.name) }, onClick = {
                             profileName = profile.name; host = profile.host; port = profile.port; apiToken = profile.token
                             profilesExpanded = false; connected = false; api = null
+                            status = null; panels = emptyList(); cameras = emptyList(); settings = null
                             preferences.edit().putString("host", host).putString("port", port)
                                 .putString("profile_name", profileName).putString("api_token", apiToken).apply()
                             message = "Выбрано устройство ${profile.name}. Нажмите Подключиться."
@@ -237,6 +238,21 @@ private fun ViewpieApp() {
                     InfoLine("Камер в конфигурации", status?.cameras?.size?.toString() ?: "—")
                     InfoLine("Активных потоков", status?.active_streams?.toString() ?: "—")
                     InfoLine("Панелей", status?.panels_count?.toString() ?: "—")
+                    InfoLine("Версия Viewpie", status?.software_version ?: "—")
+                    InfoLine("Дата сборки", status?.software_build_date ?: "—")
+                    InfoLine("Аппаратные декодеры", status?.hardware_decoder_count?.toString() ?: "—")
+                    InfoLine("Программные декодеры", status?.software_decoder_count?.toString() ?: "—")
+                    InfoLine("Неопределённые декодеры", status?.unknown_decoder_count?.toString() ?: "—")
+                    if (status?.decoder_status?.isNotEmpty() == true) {
+                        Text("Состояние декодеров по камерам", style = MaterialTheme.typography.titleMedium)
+                        status!!.decoder_status.forEach { decoder ->
+                            InfoLine(
+                                decoder.camera,
+                                "${decoder.mode ?: "?"} · ${decoder.state ?: "?"}" +
+                                    (decoder.fallback_reason?.let { " · $it" } ?: "")
+                            )
+                        }
+                    }
                     InfoLine("Температура CPU", status?.cpu_temp_c?.let { "${it} °C" } ?: "Нет данных")
                     InfoLine("Загрузка CPU", status?.cpu_load_percent?.let { "%.1f%%".format(it) } ?: "Нет данных")
                     InfoLine("Load Average (1 мин)", status?.load_average_1m?.let { "%.2f".format(it) } ?: "Нет данных")
