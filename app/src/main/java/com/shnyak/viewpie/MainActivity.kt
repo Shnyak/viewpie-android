@@ -28,6 +28,8 @@ import com.shnyak.viewpie.data.StatusDto
 import com.shnyak.viewpie.data.ViewpieApi
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -45,14 +47,22 @@ private fun ViewpieApp() {
     val preferences = remember(context) {
         context.getSharedPreferences("viewpie_connection", Context.MODE_PRIVATE)
     }
+    val securePreferences = remember(context) {
+        val masterKey = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+        EncryptedSharedPreferences.create(
+            "viewpie_secure", masterKey, context,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
     var host by remember { mutableStateOf(preferences.getString("host", "192.168.1.87") ?: "192.168.1.87") }
     var port by remember { mutableStateOf(preferences.getString("port", "8080") ?: "8080") }
     var profileName by remember { mutableStateOf(preferences.getString("profile_name", "RegMon01") ?: "RegMon01") }
-    var apiToken by remember { mutableStateOf(preferences.getString("api_token", "") ?: "") }
+    var apiToken by remember { mutableStateOf(securePreferences.getString("api_token", "") ?: "") }
     val profileType = remember { object : TypeToken<List<DeviceProfile>>() {}.type }
     var profiles by remember {
         mutableStateOf(runCatching {
-            Gson().fromJson<List<DeviceProfile>>(preferences.getString("profiles", "[]"), profileType) ?: emptyList()
+            Gson().fromJson<List<DeviceProfile>>(securePreferences.getString("profiles", "[]"), profileType) ?: emptyList()
         }.getOrDefault(emptyList()))
     }
     var profilesExpanded by remember { mutableStateOf(false) }
@@ -94,10 +104,11 @@ private fun ViewpieApp() {
                 api = client
                 connected = true
                 preferences.edit().putString("host", host).putString("port", port)
-                    .putString("profile_name", profileName).putString("api_token", apiToken).apply()
+                    .putString("profile_name", profileName).apply()
+                securePreferences.edit().putString("api_token", apiToken).apply()
                 val saved = DeviceProfile(profileName.ifBlank { host }, host, port, apiToken)
                 profiles = (profiles.filterNot { it.name == saved.name } + saved)
-                preferences.edit().putString("profiles", Gson().toJson(profiles)).apply()
+                securePreferences.edit().putString("profiles", Gson().toJson(profiles)).apply()
                 restartToken = apiToken
                 message = "Подключено к Viewpie: ${saved.name}"
             } catch (e: Exception) {
@@ -170,7 +181,8 @@ private fun ViewpieApp() {
                             profilesExpanded = false; connected = false; api = null
                             status = null; panels = emptyList(); cameras = emptyList(); settings = null
                             preferences.edit().putString("host", host).putString("port", port)
-                                .putString("profile_name", profileName).putString("api_token", apiToken).apply()
+                                .putString("profile_name", profileName).apply()
+                            securePreferences.edit().putString("api_token", apiToken).apply()
                             message = "Выбрано устройство ${profile.name}. Нажмите Подключиться."
                         })
                     }
@@ -485,7 +497,8 @@ private fun ViewpieApp() {
                         val saved = DeviceProfile(profileName.ifBlank { host }, host, port, apiToken)
                         profiles = profiles.filterNot { it.name == saved.name } + saved
                         preferences.edit().putString("host", host).putString("port", port)
-                            .putString("profile_name", profileName).putString("api_token", apiToken)
+                            .putString("profile_name", profileName).apply()
+                        securePreferences.edit().putString("api_token", apiToken)
                             .putString("profiles", Gson().toJson(profiles)).apply()
                         message = "Профиль устройства сохранён"
                     }, modifier = Modifier.fillMaxWidth()) { Text("Сохранить профиль устройства") }
