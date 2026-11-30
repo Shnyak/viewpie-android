@@ -61,6 +61,11 @@ data class CameraMutation(
     val decoder: String = "auto"
 )
 data class PanelMutation(
+    val name: String,
+    val layout: String,
+    val viewports: List<ViewportDto>
+)
+data class PanelCreateMutation(
     val id: String,
     val name: String,
     val layout: String,
