@@ -68,11 +68,11 @@ fun ManagementScreen(
     LaunchedEffect(updateStatus?.status) {
         val terminalStates = setOf("success", "failed", "idle", "none", "not_running")
         var attempts = 0
-        while (updateStatus?.status?.lowercase() != null &&
-            updateStatus?.status?.lowercase() !in terminalStates && attempts < 90
-        ) {
+        var currentStatus = updateStatus?.status?.lowercase()
+        while (currentStatus != null && currentStatus !in terminalStates && attempts < 90) {
             delay(2000)
             runCatching { refreshUpdate() }
+            currentStatus = updateStatus?.status?.lowercase()
             attempts++
         }
     }
