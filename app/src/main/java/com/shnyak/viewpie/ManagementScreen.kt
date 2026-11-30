@@ -8,8 +8,6 @@ import androidx.compose.runtime.*
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import com.shnyak.viewpie.data.*
 
 @Composable
@@ -135,9 +133,41 @@ fun ManagementScreen(
                                 showDeleteConfirm = false
                                 busy = true
                                 scope.launch {
-                                    runCatching { api?.deleteCamera(cameraName) }
-                                        .onSuccess { onMessage("Камера удалена"); cameraName = ""; cameraUrl = ""; cameraMainUrl = ""; onRefresh() }
-                                        .onFailure { onMessage("Ошибка удаления: ${it.message}") }
+                                    val client = api
+                                    val changed = mutableListOf<Pair<String, PanelDetailDto>>()
+                                    runCatching {
+                                        requireNotNull(client)
+                                        // Match HA behaviour: remove references from every viewport before deleting the camera.
+                                        for (summary in panels) {
+                                            val original = client.panel(summary.id)
+                                            val affected = original.viewports.filter { cameraName in it.feeds }
+                                            if (affected.isEmpty()) continue
+                                            val removedSlots = affected.map { it.slot }.toSet()
+                                            val cleanedLayout = original.layout.orEmpty().lines().joinToString("\\n") { line ->
+                                                line.trim().split(Regex("\\s+")).joinToString(" ") { slot ->
+                                                    if (slot in removedSlots) "." else slot
+                                                }
+                                            }
+                                            client.updatePanel(summary.id, PanelMutation(
+                                                summary.id, original.name ?: summary.name ?: summary.id,
+                                                cleanedLayout, original.viewports.filterNot { it.slot in removedSlots }
+                                            ))
+                                            changed.add(summary.id to original)
+                                        }
+                                        client.deleteCamera(cameraName)
+                                    }.onSuccess {
+                                        onMessage("Камера удалена; ссылки из панелей очищены")
+                                        cameraName = ""; cameraUrl = ""; cameraMainUrl = ""; onRefresh()
+                                    }.onFailure { error ->
+                                        changed.asReversed().forEach { (id, original) ->
+                                            runCatching {
+                                                client?.updatePanel(id, PanelMutation(
+                                                    id, original.name.orEmpty(), original.layout.orEmpty(), original.viewports
+                                                ))
+                                            }
+                                        }
+                                        onMessage("Ошибка удаления камеры (изменённые панели восстановлены, где это удалось): ${error.message}")
+                                    }
                                     busy = false
                                 }
                             }) { Text("Удалить") }
@@ -248,7 +278,7 @@ fun ManagementScreen(
                     Text(if (it.update_available) "Доступно обновление" else "Обновлений нет")
                     if (it.manual_check_required) Text("Для установки требуется ручная проверка обновлений.")
                 }
-                Button(enabled = api != null && updateInfo?.update_available == true && updateInfo.can_install && apiToken.isNotBlank() && !busy,
+                Button(enabled = api != null && updateInfo?.update_available == true && updateInfo?.can_install == true && apiToken.isNotBlank() && !busy,
                     onClick = { confirmInstall = true }, modifier = Modifier.fillMaxWidth()
                 ) { Text("Установить обновление") }
                 if (apiToken.isBlank()) Text("Для установки укажите API-токен в настройках устройства.")
