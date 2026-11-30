@@ -182,7 +182,7 @@ fun ManagementScreen(
                                                     }
                                                 }
                                                 client.updatePanel(summary.id, PanelMutation(
-                                                    summary.id, original.name ?: summary.name ?: summary.id,
+                                                    original.name ?: summary.name ?: summary.id,
                                                     cleanedLayout, original.viewports.filterNot { it.slot in removedSlots }
                                                 ))
                                                 changed.add(summary.id to original)
