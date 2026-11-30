@@ -254,7 +254,7 @@ private fun ViewpieApp() {
                     InfoLine("Аппаратные декодеры", hardwareCount.toString())
                     InfoLine("Программные декодеры", softwareCount.toString())
                     InfoLine("Неопределённые декодеры", unknownCount.toString())
-                    if (decoderRows.isNotEmpty()) {
+                    if (cameras.isNotEmpty()) {
                         Text("Состояние декодеров по камерам", style = MaterialTheme.typography.titleMedium)
                         cameras.forEach { camera ->
                             val decoder = decoderRows.firstOrNull { it.camera == camera.name }
