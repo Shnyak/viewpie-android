@@ -141,18 +141,19 @@ fun ManagementScreen(
                                         for (summary in panels) {
                                             val original = client.panel(summary.id)
                                             val affected = original.viewports.filter { cameraName in it.feeds }
-                                            if (affected.isEmpty()) continue
-                                            val removedSlots = affected.map { it.slot }.toSet()
-                                            val cleanedLayout = original.layout.orEmpty().lines().joinToString("\\n") { line ->
-                                                line.trim().split(Regex("\\s+")).joinToString(" ") { slot ->
-                                                    if (slot in removedSlots) "." else slot
+                                            if (affected.isNotEmpty()) {
+                                                val removedSlots = affected.map { it.slot }.toSet()
+                                                val cleanedLayout = original.layout.orEmpty().lines().joinToString("\\n") { line ->
+                                                    line.trim().split(Regex("\\s+")).joinToString(" ") { slot ->
+                                                        if (slot in removedSlots) "." else slot
+                                                    }
                                                 }
+                                                client.updatePanel(summary.id, PanelMutation(
+                                                    summary.id, original.name ?: summary.name ?: summary.id,
+                                                    cleanedLayout, original.viewports.filterNot { it.slot in removedSlots }
+                                                ))
+                                                changed.add(summary.id to original)
                                             }
-                                            client.updatePanel(summary.id, PanelMutation(
-                                                summary.id, original.name ?: summary.name ?: summary.id,
-                                                cleanedLayout, original.viewports.filterNot { it.slot in removedSlots }
-                                            ))
-                                            changed.add(summary.id to original)
                                         }
                                         client.deleteCamera(cameraName)
                                     }.onSuccess {
