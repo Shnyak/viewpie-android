@@ -269,9 +269,14 @@ fun ManagementScreen(
                             scope.launch {
                                 runCatching {
                                     val body = PanelMutation(panelId.trim(), panelName.trim(), panelLayout.trim(), viewports)
-                                    if (panels.any { it.id == panelId.trim() }) api!!.updatePanel(panelId.trim(), body)
+                                    val updating = panels.any { it.id == panelId.trim() }
+                                    val previouslyActive = if (updating) api!!.status().active_panel else null
+                                    if (updating) api!!.updatePanel(panelId.trim(), body)
                                     else api!!.createPanel(body)
                                     api!!.reload()
+                                    if (!previouslyActive.isNullOrBlank() && panels.any { it.id == previouslyActive }) {
+                                        api!!.activatePanel(previouslyActive)
+                                    }
                                 }.onSuccess { onMessage("Панель сохранена, конфигурация перечитана"); onRefresh() }
                                     .onFailure { onMessage("Ошибка сохранения панели: ${it.message}") }
                                 busy = false
