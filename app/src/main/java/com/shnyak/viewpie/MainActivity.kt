@@ -390,8 +390,8 @@ private fun ViewpieApp() {
                                         onClick = {
                                             scope.launch {
                                                 val seconds = fullscreenDuration.toLongOrNull()
-                                                if (seconds == null || seconds < 0) {
-                                                    message = "Укажите длительность от 0 секунд"
+                                                if (seconds == null || (seconds != 0L && seconds !in 10L..3600L)) {
+                                                    message = "Укажите 0 (таймаут из настроек) или от 10 до 3600 секунд"
                                                 } else {
                                                     val body = if (seconds == 0L) mapOf("camera" to camera.name)
                                                         else mapOf("camera" to camera.name, "duration_seconds" to seconds)
