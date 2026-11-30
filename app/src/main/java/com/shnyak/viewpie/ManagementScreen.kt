@@ -59,6 +59,12 @@ fun ManagementScreen(
         }
     }
     suspend fun refreshUpdate() { updateStatus = api?.updateStatus() }
+    LaunchedEffect(api, mode) {
+        if (mode == "Обновление" && api != null && updateInfo == null) {
+            runCatching { updateInfo = api.checkUpdate(); refreshUpdate() }
+                .onFailure { onMessage("Не удалось автоматически проверить обновления: ${it.message}") }
+        }
+    }
     LaunchedEffect(updateStatus?.status) {
         if (updateStatus?.status == "starting" || updateStatus?.status == "running") {
             while (true) { delay(2000); runCatching { refreshUpdate() } }
