@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.google.gson.Gson
@@ -16,6 +17,7 @@ fun ManagementScreen(
     api: ViewpieApi?,
     cameras: List<CameraDto>,
     panels: List<PanelSummaryDto>,
+    apiToken: String,
     onRefresh: () -> Unit,
     onMessage: (String) -> Unit
 ) {
@@ -31,7 +33,9 @@ fun ManagementScreen(
     var busy by remember { mutableStateOf(false) }
     var updateInfo by remember { mutableStateOf<UpdateCheckDto?>(null) }
     var updateStatus by remember { mutableStateOf<UpdateStatusDto?>(null) }
+    val scope = rememberCoroutineScope()
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var confirmInstall by remember { mutableStateOf(false) }
     var deletingCamera by remember { mutableStateOf(false) }
 
     fun selectCamera(camera: CameraDto) {
@@ -44,8 +48,19 @@ fun ManagementScreen(
         panelId = panel.id
         panelName = panel.name ?: panel.id
     }
-    suspend fun refreshUpdate() {
-        updateStatus = api?.updateStatus()
+    suspend fun refreshUpdate() { updateStatus = api?.updateStatus() }
+    LaunchedEffect(updateStatus?.status) {
+        if (updateStatus?.status == "starting" || updateStatus?.status == "running") {
+            while (true) { delay(2000); runCatching { refreshUpdate() } }
+        }
+    }
+    if (confirmInstall) {
+        AlertDialog(onDismissRequest = { confirmInstall = false }, title = { Text("Установить обновление Viewpie?") },
+            text = { Text("Установка обновит программу на Raspberry Pi и может перезапустить API. Не отключайте питание устройства.") },
+            confirmButton = { TextButton(onClick = { confirmInstall = false; busy = true; scope.launch {
+                runCatching { api?.installUpdate("Bearer $apiToken") }.onSuccess { onMessage("Установка обновления запущена"); refreshUpdate() }.onFailure { onMessage("Не удалось запустить обновление: ${it.message}") }; busy = false
+            } }) { Text("Установить") } },
+            dismissButton = { TextButton(onClick = { confirmInstall = false }) { Text("Отмена") } })
     }
 
     Column(
@@ -90,7 +105,7 @@ fun ManagementScreen(
                     onClick = {
                         busy = true
                         val client = api
-                        kotlinx.coroutines.GlobalScope.launch {
+                        scope.launch {
                             runCatching {
                                 val body = CameraMutation(cameraName.trim(), cameraUrl.trim(), cameraMainUrl.trim(), decoder)
                                 if (cameras.any { it.name == cameraName.trim() }) client!!.updateCamera(cameraName.trim(), body)
@@ -119,7 +134,7 @@ fun ManagementScreen(
                             TextButton(onClick = {
                                 showDeleteConfirm = false
                                 busy = true
-                                kotlinx.coroutines.GlobalScope.launch {
+                                scope.launch {
                                     runCatching { api?.deleteCamera(cameraName) }
                                         .onSuccess { onMessage("Камера удалена"); cameraName = ""; cameraUrl = ""; cameraMainUrl = ""; onRefresh() }
                                         .onFailure { onMessage("Ошибка удаления: ${it.message}") }
@@ -145,7 +160,7 @@ fun ManagementScreen(
                                 TextButton(enabled = index > 0 && api != null, onClick = {
                                     val reordered = panels.map { it.id }.toMutableList()
                                     val tmp = reordered[index - 1]; reordered[index - 1] = reordered[index]; reordered[index] = tmp
-                                    kotlinx.coroutines.GlobalScope.launch {
+                                    scope.launch {
                                         runCatching { api?.reorderPanels(PanelOrderMutation(reordered)) }
                                             .onSuccess { onMessage("Порядок панелей сохранён"); onRefresh() }
                                             .onFailure { onMessage("Ошибка сортировки: ${it.message}") }
@@ -154,7 +169,7 @@ fun ManagementScreen(
                                 TextButton(enabled = index < panels.lastIndex && api != null, onClick = {
                                     val reordered = panels.map { it.id }.toMutableList()
                                     val tmp = reordered[index + 1]; reordered[index + 1] = reordered[index]; reordered[index] = tmp
-                                    kotlinx.coroutines.GlobalScope.launch {
+                                    scope.launch {
                                         runCatching { api?.reorderPanels(PanelOrderMutation(reordered)) }
                                             .onSuccess { onMessage("Порядок панелей сохранён"); onRefresh() }
                                             .onFailure { onMessage("Ошибка сортировки: ${it.message}") }
@@ -187,7 +202,7 @@ fun ManagementScreen(
                             onMessage("Укажите хотя бы один слот и камеру")
                         } else {
                             busy = true
-                            kotlinx.coroutines.GlobalScope.launch {
+                            scope.launch {
                                 runCatching {
                                     val body = PanelMutation(panelId.trim(), panelName.trim(), panelLayout.trim(), viewports)
                                     if (panels.any { it.id == panelId.trim() }) api!!.updatePanel(panelId.trim(), body)
@@ -205,7 +220,7 @@ fun ManagementScreen(
                     enabled = api != null && panels.any { it.id == panelId },
                     onClick = {
                         busy = true
-                        kotlinx.coroutines.GlobalScope.launch {
+                        scope.launch {
                             runCatching { api?.deletePanel(panelId); api?.reload() }
                                 .onSuccess { onMessage("Панель удалена"); onRefresh() }
                                 .onFailure { onMessage("Ошибка удаления панели: ${it.message}") }
@@ -219,7 +234,7 @@ fun ManagementScreen(
                 Text("Обновление Viewpie", style = MaterialTheme.typography.titleMedium)
                 Button(enabled = api != null && !busy, onClick = {
                     busy = true
-                    kotlinx.coroutines.GlobalScope.launch {
+                    scope.launch {
                         runCatching { api?.checkUpdate() }
                             .onSuccess { updateInfo = it; onMessage("Проверка обновлений завершена") }
                             .onFailure { onMessage("Ошибка проверки обновлений: ${it.message}") }
@@ -233,13 +248,12 @@ fun ManagementScreen(
                     Text(if (it.update_available) "Доступно обновление" else "Обновлений нет")
                     if (it.manual_check_required) Text("Для установки требуется ручная проверка обновлений.")
                 }
-                Button(enabled = api != null && updateInfo?.update_available == true && updateInfo.can_install && !busy,
-                    onClick = {
-                        onMessage("Для установки требуется токен API; настройте его в профиле устройства.")
-                    }, modifier = Modifier.fillMaxWidth()
+                Button(enabled = api != null && updateInfo?.update_available == true && updateInfo.can_install && apiToken.isNotBlank() && !busy,
+                    onClick = { confirmInstall = true }, modifier = Modifier.fillMaxWidth()
                 ) { Text("Установить обновление") }
+                if (apiToken.isBlank()) Text("Для установки укажите API-токен в настройках устройства.")
                 OutlinedButton(enabled = api != null, onClick = {
-                    kotlinx.coroutines.GlobalScope.launch {
+                    scope.launch {
                         runCatching { refreshUpdate() }.onFailure { onMessage("Ошибка журнала: ${it.message}") }
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text("Обновить журнал установки") }
