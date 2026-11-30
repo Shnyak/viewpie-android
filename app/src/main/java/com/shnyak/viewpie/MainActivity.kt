@@ -159,14 +159,34 @@ private fun ViewpieApp() {
     Scaffold(
         topBar = { TopAppBar(title = { Text("Viewpie") }) },
         bottomBar = {
-            NavigationBar {
-                listOf("Обзор", "Панели", "Камеры", "Монитор", "Управление", "Настройки").forEach { item ->
-                    NavigationBarItem(
-                        selected = selected == item,
-                        onClick = { selected = item },
-                        icon = {},
-                        label = { Text(item) }
-                    )
+            Surface(tonalElevation = 3.dp) {
+                Column(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 2.dp)
+                ) {
+                    listOf(
+                        listOf("Обзор", "Панели", "Камеры"),
+                        listOf("Монитор", "Управление", "Настройки")
+                    ).forEach { rowItems ->
+                        Row(Modifier.fillMaxWidth()) {
+                            rowItems.forEach { item ->
+                                NavigationBarItem(
+                                    modifier = Modifier.weight(1f).height(52.dp),
+                                    selected = selected == item,
+                                    onClick = { selected = item },
+                                    icon = {},
+                                    alwaysShowLabel = true,
+                                    label = {
+                                        Text(
+                                            item,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
