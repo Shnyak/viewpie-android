@@ -29,7 +29,7 @@ import com.shnyak.viewpie.data.ViewpieApi
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import androidx.security.crypto.MasterKeys
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -48,9 +48,9 @@ private fun ViewpieApp() {
         context.getSharedPreferences("viewpie_connection", Context.MODE_PRIVATE)
     }
     val securePreferences = remember(context) {
-        val masterKey = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+        val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
         EncryptedSharedPreferences.create(
-            "viewpie_secure", masterKey, context,
+            "viewpie_secure", masterKeyAlias, context,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
