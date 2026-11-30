@@ -196,7 +196,7 @@ fun ManagementScreen(
                                         changed.asReversed().forEach { (id, original) ->
                                             runCatching {
                                                 client?.updatePanel(id, PanelMutation(
-                                                    id, original.name.orEmpty(), original.layout.orEmpty(), original.viewports
+                                                    original.name.orEmpty(), original.layout.orEmpty(), original.viewports
                                                 ))
                                             }
                                         }
@@ -274,11 +274,13 @@ fun ManagementScreen(
                             busy = true
                             scope.launch {
                                 runCatching {
-                                    val body = PanelMutation(panelId.trim(), panelName.trim(), panelLayout.trim(), viewports)
                                     val updating = panels.any { it.id == panelId.trim() }
                                     val previouslyActive = if (updating) api!!.status().active_panel else null
-                                    if (updating) api!!.updatePanel(panelId.trim(), body)
-                                    else api!!.createPanel(body)
+                                    if (updating) api!!.updatePanel(
+                                        panelId.trim(), PanelMutation(panelName.trim(), panelLayout.trim(), viewports)
+                                    ) else api!!.createPanel(
+                                        PanelCreateMutation(panelId.trim(), panelName.trim(), panelLayout.trim(), viewports)
+                                    )
                                     api!!.reload()
                                     if (!previouslyActive.isNullOrBlank() && panels.any { it.id == previouslyActive }) {
                                         api!!.activatePanel(previouslyActive)
