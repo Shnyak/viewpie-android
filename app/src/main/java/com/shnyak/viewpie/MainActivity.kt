@@ -247,12 +247,16 @@ private fun ViewpieApp() {
                     InfoLine("Панелей", status?.panels_count?.toString() ?: "—")
                     InfoLine("Версия Viewpie", status?.software_version ?: "—")
                     InfoLine("Дата сборки", status?.software_build_date ?: "—")
-                    InfoLine("Аппаратные декодеры", status?.hardware_decoder_count?.toString() ?: "—")
-                    InfoLine("Программные декодеры", status?.software_decoder_count?.toString() ?: "—")
-                    InfoLine("Неопределённые декодеры", status?.unknown_decoder_count?.toString() ?: "—")
-                    if (status?.decoder_status?.isNotEmpty() == true) {
+                    val decoderRows = status?.decoder_status.orEmpty()
+                    val hardwareCount = decoderRows.count { it.state == "active" && it.mode == "hardware" }
+                    val softwareCount = decoderRows.count { it.state == "active" && it.mode == "software" }
+                    val unknownCount = decoderRows.count { it.state != "paused" && (it.state != "active" || it.mode !in listOf("hardware", "software")) }
+                    InfoLine("Аппаратные декодеры", hardwareCount.toString())
+                    InfoLine("Программные декодеры", softwareCount.toString())
+                    InfoLine("Неопределённые декодеры", unknownCount.toString())
+                    if (decoderRows.isNotEmpty()) {
                         Text("Состояние декодеров по камерам", style = MaterialTheme.typography.titleMedium)
-                        status!!.decoder_status.forEach { decoder ->
+                        decoderRows.forEach { decoder ->
                             InfoLine(
                                 decoder.camera,
                                 "${decoder.mode ?: "?"} · ${decoder.state ?: "?"}" +
