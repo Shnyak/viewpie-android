@@ -103,5 +103,10 @@ data class UpdateStatusDto(
     val started_at: String? = null,
     val updated_at: String? = null,
     val finished_at: String? = null,
-    val exit_code: Int? = null
+    val exit_code: Int? = null,
+    val version: String? = null,
+    val architecture: String? = null,
+    val progress_percent: Int? = null,
+    val downloaded_bytes: Long? = null,
+    val total_bytes: Long? = null
 )
