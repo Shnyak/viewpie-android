@@ -256,10 +256,11 @@ private fun ViewpieApp() {
                     InfoLine("Неопределённые декодеры", unknownCount.toString())
                     if (decoderRows.isNotEmpty()) {
                         Text("Состояние декодеров по камерам", style = MaterialTheme.typography.titleMedium)
-                        decoderRows.forEach { decoder ->
+                        cameras.forEach { camera ->
+                            val decoder = decoderRows.firstOrNull { it.camera == camera.name }
                             InfoLine(
-                                decoder.camera,
-                                "${decoder.mode ?: "?"} · ${decoder.state ?: "?"}" +
+                                camera.name,
+                                if (decoder == null) "unknown" else "${decoder.mode ?: "?"} · ${decoder.state ?: "?"}" +
                                     (decoder.fallback_reason?.let { " · $it" } ?: "")
                             )
                         }
