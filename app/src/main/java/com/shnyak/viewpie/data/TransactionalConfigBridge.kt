@@ -46,7 +46,7 @@ object TransactionalConfigBridge {
                 if (status == "ROLLED_BACK") {
                     throw IOException("Viewpie отклонил конфигурацию и восстановил предыдущий YAML. $output")
                 }
-                throw IOException("Apply bridge вернул $status (HTTP ${response.code}). $output")
+                throw IOException("Apply bridge вернул $status (HTTP ${response.code()}). $output")
             }
         }
 }
